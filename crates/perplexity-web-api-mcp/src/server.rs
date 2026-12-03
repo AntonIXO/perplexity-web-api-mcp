@@ -135,8 +135,7 @@ pub struct PerplexityViewChatRequest {
     /// "3b060972-a099-4264-b392-096fb2a3bdf9".
     pub url_or_id: String,
 
-    /// Optional specific question or prompt about the thread.
-    /// Defaults to asking for a complete breakdown of all questions and answers in the thread.
+    /// Deprecated compatibility field. The reader does not submit a query.
     #[serde(default)]
     pub query: Option<String>,
 }
@@ -651,17 +650,16 @@ impl PerplexityServer {
     /// or a thread UUID / slug, and retrieves the full thread breakdown and answers.
     #[tool(
         name = "perplexity_view_chat",
-        description = "View, extract, or summarize the contents of a Perplexity chat / search link or thread. \
+        description = "Read existing Perplexity chat/search content and completed research reports. \
                 Pass a Perplexity search link (e.g., 'https://www.perplexity.ai/search/3b060972-a099-4264-b392-096fb2a3bdf9') \
-                or thread UUID/slug, and optionally a specific question about the thread. \
-                Uses Perplexity's follow-up mechanism, so the query may appear as a new turn in that thread. \
+                or thread UUID/slug. This reads the thread directly without adding a turn or consuming Research quota. \
                 Requires authentication tokens (PERPLEXITY_SESSION_TOKEN).",
         annotations(
             title = "View Perplexity Chat",
-            read_only_hint = false,
+            read_only_hint = true,
             open_world_hint = true,
             destructive_hint = false,
-            idempotent_hint = false
+            idempotent_hint = true
         )
     )]
     pub async fn perplexity_view_chat(
@@ -676,10 +674,9 @@ impl PerplexityServer {
             ));
         }
 
-        let uuid_or_slug = perplexity_web_api::extract_thread_uuid_or_slug(&params.url_or_id);
         let _heartbeat = ProgressHeartbeat::start(&context, self.progress_interval);
 
-        let response = self.client.read_thread(&uuid_or_slug).await.map_err(|e| {
+        let response = self.client.read_thread(&params.url_or_id).await.map_err(|e| {
             McpError::internal_error(
                 format!("Perplexity API error reading thread content: {}", e),
                 None,

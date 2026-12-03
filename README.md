@@ -325,14 +325,16 @@ Deep, comprehensive research using Perplexity's sonar-deep-research (`pplx_alpha
 
 **Parameters:** Same as `perplexity_ask`.
 
+The HTTP timeout also covers the response body. A completed report returns immediately, even if Perplexity leaves the stream open. After an early disconnect, the server can reattach once to the same entry rather than submit the prompt again. If recovery fails and a thread link was supplied, read that existing thread instead of starting another run.
+
 ### `perplexity_view_chat`
 
-Loads the context of an existing Perplexity search/chat and asks Perplexity to extract or summarize it.
+Reads completed answers from an existing Perplexity search/chat, including saved research reports.
 
 **Parameters:**
 
 - `url_or_id` (required): Full `perplexity.ai/search/...` URL, thread UUID, or thread slug
-- `query` (optional): A specific question about the thread. By default, returns a detailed question-by-question breakdown
+- `query` (optional, deprecated): Accepted for compatibility, but no follow-up query is made.
 
 Requires `PERPLEXITY_SESSION_TOKEN` and, for current accounts, `PERPLEXITY_SESSION_COOKIE_NAME`. This reads the existing thread directly; it does not add a follow-up turn.
 

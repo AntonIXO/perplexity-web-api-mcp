@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.13.1]
+
+- Return completed results without waiting for SSE connection closure; apply the HTTP deadline to the body as well as headers.
+- Request plain snapshots and preserve report text, citations, and identifiers across progress frames.
+- Reattach once to an interrupted, reconnectable Deep Research entry without submitting another request.
+- Read saved reports directly from Perplexity threads and distinguish anonymous responses and Cloudflare challenges from successful results.
+
 ## [0.13.0](https://github.com/AntonIXO/perplexity-web-api-mcp/compare/v0.12.3..v0.13.0) - 2026-10-20
 
 ### 🐛 Bug Fixes

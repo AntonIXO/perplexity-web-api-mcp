@@ -85,15 +85,22 @@ fn extract_from_blocks(
     }
 
     let mut answer = None;
+    let mut report_parts = Vec::new();
     let mut web_results = Vec::new();
 
     for block in blocks {
-        if let Some(text) = block
-            .get("markdown_block")
-            .and_then(|md| md.get("answer"))
-            .and_then(|v| v.as_str())
+        if let Some(md) = block.get("markdown_block")
+            && let Some(text) = markdown_answer(md)
         {
-            answer = Some(text.to_string());
+            match block.get("intended_usage").and_then(Value::as_str) {
+                Some("ask_text") | None => answer = Some(text),
+                Some(usage)
+                    if usage.starts_with("ask_text_") && usage.ends_with("_markdown") =>
+                {
+                    report_parts.push(text)
+                }
+                _ => {}
+            }
         }
         if let Some(results) = block.get("web_result_block").and_then(|b| b.get("web_results"))
             && let Ok(parsed) = serde_json::from_value::<Vec<SearchWebResult>>(results.clone())
@@ -102,10 +109,26 @@ fn extract_from_blocks(
         }
     }
 
+    let answer =
+        answer.or_else(|| (!report_parts.is_empty()).then(|| report_parts.join("\n\n")));
     if answer.is_none() && web_results.is_empty() {
         return None;
     }
     Some((answer, web_results))
+}
+
+fn markdown_answer(block: &Value) -> Option<String> {
+    if let Some(text) = block.get("answer").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        return Some(text.to_owned());
+    }
+    // Chunks in snapshot mode describe the whole answer. Do not treat an
+    // offset delta as the whole report if the provider ignores that mode.
+    if block.get("chunk_starting_offset").and_then(Value::as_u64).unwrap_or(0) != 0 {
+        return None;
+    }
+    let text: String =
+        block.get("chunks")?.as_array()?.iter().map(Value::as_str).collect::<Option<_>>()?;
+    (!text.is_empty()).then_some(text)
 }
 
 /// Deserializes the "text" steps array and pulls answer + web_results from the
@@ -146,43 +169,54 @@ pub fn parse_thread_response(json_val: &Value) -> Result<SearchResponse> {
 
     let mut answer_parts = Vec::new();
     let mut web_results = Vec::new();
+    let mut backend_uuid = extract_string(obj, "backend_uuid")
+        .or_else(|| extract_string(obj, "uuid"))
+        .or_else(|| extract_string(obj, "id"));
+    let mut attachments = extract_string_array(obj, "attachments");
 
-    // Check for messages / entries array
     if let Some(entries) =
-        obj.get("entries").or_else(|| obj.get("messages")).and_then(|v| v.as_array())
+        obj.get("entries").or_else(|| obj.get("messages")).and_then(Value::as_array)
     {
         for (idx, entry) in entries.iter().enumerate() {
+            let Some(mut content) = entry.as_object().cloned() else { continue };
+            if content
+                .get("status")
+                .and_then(Value::as_str)
+                .is_some_and(|s| !s.eq_ignore_ascii_case("COMPLETED"))
+            {
+                continue;
+            }
+            expand_text_field(&mut content);
+            let (answer, sources) = extract_answer_and_web_results(&content);
+            let Some(answer) = answer.filter(|s| !s.trim().is_empty()) else { continue };
             if let Some(query) = entry
                 .get("query_str")
                 .or_else(|| entry.get("question"))
-                .and_then(|v| v.as_str())
+                .and_then(Value::as_str)
             {
                 answer_parts.push(format!("### Turn {}\n**User:** {}\n", idx + 1, query));
             }
-            if let Some(ans) = entry.get("answer").and_then(|v| v.as_str()) {
-                answer_parts.push(format!("**Answer:** {}\n", ans));
-            }
+            answer_parts.push(format!("**Answer:** {}\n", answer));
+            // Citation indices in the structured list refer to the latest answered turn.
+            web_results = sources;
+            backend_uuid = extract_string(&content, "backend_uuid").or(backend_uuid);
+            attachments = extract_string_array(&content, "attachments");
         }
     } else {
-        // Fall back to top-level answer/text extraction
-        let (ans, wr) = extract_answer_and_web_results(obj);
-        if let Some(a) = ans {
-            answer_parts.push(a);
-        }
-        web_results = wr;
+        let mut content = obj.clone();
+        expand_text_field(&mut content);
+        let (answer, sources) = extract_answer_and_web_results(&content);
+        answer_parts.extend(answer.filter(|s| !s.trim().is_empty()));
+        web_results = sources;
     }
 
-    let backend_uuid = extract_string(obj, "backend_uuid")
-        .or_else(|| extract_string(obj, "uuid"))
-        .or_else(|| extract_string(obj, "id"));
-
-    let attachments = extract_string_array(obj, "attachments");
-
-    let full_answer =
-        if answer_parts.is_empty() { None } else { Some(answer_parts.join("\n")) };
-
+    if answer_parts.is_empty() {
+        return Err(Error::Custom(
+            "Perplexity thread did not contain a completed answer".into(),
+        ));
+    }
     Ok(SearchResponse {
-        answer: full_answer,
+        answer: Some(answer_parts.join("\n")),
         web_results,
         follow_up: crate::types::FollowUpContext { backend_uuid, attachments },
         raw: json_val.clone(),

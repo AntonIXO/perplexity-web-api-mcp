@@ -415,6 +415,8 @@ pub(crate) struct AskParams<'a> {
     pub source: &'static str,
     pub sources: Vec<String>,
     pub query_source: &'static str,
+    pub use_schematized_api: bool,
+    pub send_back_text_in_streaming_api: bool,
     pub version: &'static str,
 }
 
