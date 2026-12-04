@@ -22,6 +22,10 @@ publish-jobs = ["npm"]
 npm-scope = "@antonlx"
 npm-package = "perplexity-web-api-mcp"
 
+# cargo-dist 0.31 defaults ARM macOS to the retired macos-14 image.
+[dist.github-custom-runners]
+aarch64-apple-darwin = "macos-15"
+
 # Windows build dependencies for BoringSSL (via rquest crate)
 [dist.dependencies.chocolatey]
 nasm = '*'

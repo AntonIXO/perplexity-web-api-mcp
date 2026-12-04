@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.13.2]
+
+- Publish the completed Deep Research fix from 0.13.1 using a supported macOS ARM runner. The 0.13.1 tag did not publish artifacts.
+
 ## [0.13.1]
 
 - Return completed results without waiting for SSE connection closure; apply the HTTP deadline to the body as well as headers.
